@@ -114,6 +114,53 @@ SYNONYMS = {
     "dusri shadi": "polygamy marriage permission arbitration council",
     "custody": "custody children guardianship visitation family court",
     "bachon ki hawalgi": "custody children visitation guardianship",
+    # --- ordinary words (no legal keyword) ---
+    "pakar": "arrest detention custody grounds informed legal practitioner magistrate",
+    "pakra": "arrest detention custody grounds informed legal practitioner magistrate",
+    "band kar diya": "arrest detention custody grounds informed magistrate",
+    "band kar": "detention custody arrest",
+    "qaid": "detention custody arrest imprisonment",
+    "قید": "detention custody arrest", "پکڑ": "arrest detention custody",
+    "بند کر دیا": "detention custody arrest grounds",
+    "wajah nahi batayi": "grounds arrest informed detention",
+    "wakeel se": "legal practitioner counsel defence arrest",
+    "kharcha": "maintenance wife children husband family court",
+    "خرچہ": "maintenance wife children",
+    "bachon ka kharcha": "maintenance children wife husband family court",
+    "alag rehna": "maintenance wife husband dissolution marriage family",
+    "biwi": "wife marriage maintenance dower family",
+    "بیوی": "wife marriage maintenance",
+    "kharab cheez": "defective product consumer goods refund receipt",
+    "خراب چیز": "defective product consumer refund",
+    "paisay wapas": "refund return defective product consumer receipt",
+    "پیسے واپس": "refund defective product consumer",
+    "raseed": "receipt purchaser consumer price defective",
+    "رسید": "receipt consumer purchaser",
+    "dukaan": "consumer seller trader defective product",
+    "دکان": "consumer seller defective product",
+    "bechi": "sale seller consumer defective product",
+    "boss": "employer wages payment worker salary",
+    "paisay nahi diye": "wages payment employer worker unpaid salary deductions delay claims",
+    "پیسے نہیں دیے": "wages payment employer unpaid",
+    "kaam ke paisay": "wages payment worker employer salary",
+    "tankhwah nahi": "wages payment employer unpaid delay",
+    "nikal raha": "evict tenant landlord possession premises controller",
+    "ghar se nikal": "evict tenant landlord possession premises",
+    "ghar khali": "evict tenant possession landlord premises",
+    "school fees": "education free compulsory children",
+    "fees ke paisay": "education free compulsory children",
+    "bolne se roka": "speech expression freedom press",
+    "baat kehne": "speech expression freedom",
+    "azadi": "freedom liberty rights speech",
+    "آزادی": "freedom liberty rights",
+    "roka ja raha": "freedom restriction rights",
+    "mara": "torture dignity cruelty assault",
+    "maar": "torture dignity cruelty",
+    "zabardasti": "forced labour slavery coercion",
+    "kaam karwa": "forced labour work wages employer",
+    "bache ko kaam": "child labour children work education",
+    "chhoti umar": "child marriage eighteen",
+    "umr kam": "child marriage eighteen",
 }
 
 STOP = set("the a an and or of to in is are shall be by for with as on at from any no not "
@@ -142,10 +189,50 @@ def build_index():
     avglen = sum(sum(d.values()) for d in docs) / max(len(docs), 1)
     return chunks, docs, df, avglen
 
-def retrieve(query, top_k=6):
-    """BM25-style scoring in pure Python."""
+def rewrite_query(question):
+    """Light upgrade: rewrite an ordinary-word question into English legal
+    search keywords via Groq, for SEARCH ONLY (never shown as law).
+    Returns '' if no key / any failure, so retrieval falls back silently."""
+    try:
+        import requests
+        key = st.secrets.get("GROQ_API_KEY", "")
+        if not key:
+            return ""
+        r = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"model": MODEL, "temperature": 0, "max_tokens": 120,
+                  "messages": [
+                      {"role": "system", "content":
+                       "You convert a layperson's problem (Urdu, Roman Urdu or English) "
+                       "into concise English legal SEARCH KEYWORDS for searching the "
+                       "Constitution of Pakistan, the UDHR, and these Sindh laws: Sind "
+                       "Rented Premises Ordinance 1979, Sindh Consumer Protection Act "
+                       "2014, Sindh Payment of Wages Act 2015, Sindh Minimum Wages Act "
+                       "2015, Sindh Child Marriages Restraint Act 2013, Muslim Family "
+                       "Laws Ordinance 1961, West Pakistan Family Courts Act 1964. "
+                       "Output ONLY 6-14 keywords/concepts and the likely act or article "
+                       "topic, e.g. 'arrest detention grounds informed legal practitioner "
+                       "magistrate Article 10'. No sentences, no answer, no explanation. "
+                       "If the topic is clearly NOT covered by those texts (e.g. driving "
+                       "licence fees, passport fees, traffic fines), output exactly: NONE"},
+                      {"role": "user", "content": question}]},
+            timeout=15)
+        r.raise_for_status()
+        text = r.json()["choices"][0]["message"]["content"].strip()
+        if not text or text.upper().startswith("NONE"):
+            return ""
+        return text[:300]
+    except Exception:
+        return ""
+
+def retrieve(query, top_k=6, extra_keywords=""):
+    """BM25-style scoring in pure Python. extra_keywords = rewritten legal
+    keywords (search only). Relevance gate: a chunk must match >=2 distinct
+    query terms, or 1 rare term (in <=3 chunks, e.g. 'khula'), so a single
+    generic word ('fees') cannot pull in unrelated law."""
     chunks, docs, df, avglen = build_index()
-    qterms = expand(query)
+    qterms = expand(query) + tokens(extra_keywords)
     if not qterms:
         return []
     n = len(docs)
@@ -153,13 +240,16 @@ def retrieve(query, top_k=6):
     for i, d in enumerate(docs):
         dl = sum(d.values()) or 1
         s = 0.0
+        matched = set()
         for t in qterms:
             if t not in d:
                 continue
+            matched.add(t)
             idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
             tf = d[t]
             s += idf * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * dl / avglen))
-        if s > 0:
+        if s > 0 and (len(matched) >= 2 or
+                      any(df[t] <= 3 for t in matched)):
             # slight boost: fundamental-rights articles & UDHR for citizen problems
             art = chunks[i]["article"]
             if chunks[i]["doc"] == "sindh":
@@ -417,7 +507,8 @@ if st.button("جواب دیکھیں ⚖️", use_container_width=True):
     if not question.strip():
         st.warning("پہلے اپنا سوال لکھیں۔")
     else:
-        sources = retrieve(question)
+        with st.spinner("قانونی متن دیکھ کر جواب تیار ہو رہا ہے…"):
+            sources = retrieve(question, extra_keywords=rewrite_query(question))
         if not sources:
             st.markdown('<div class="card">معذرت، آپ کے سوال سے متعلق کوئی آرٹیکل/دفعہ نہیں ملا۔ '
                         'سوال ذرا تفصیل سے لکھ کر دوبارہ کوشش کریں۔</div>', unsafe_allow_html=True)
