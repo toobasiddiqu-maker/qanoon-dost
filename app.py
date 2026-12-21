@@ -239,27 +239,70 @@ def asset_b64(name):
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap');
-@font-face { font-family:'Jameel Noori Nastaleeq';
+/* Same file mapped to normal AND bold, so bold Urdu never falls back to another font */
+@font-face { font-family:'Jameel Noori Nastaleeq'; font-weight:400; font-style:normal;
   src:url('app/static/JameelNooriNastaleeq.woff2') format('woff2'),
       url('https://cdn.jsdelivr.net/npm/jameel-noori/fonts/jameel-noori-nastaleeq4.woff2') format('woff2');
   font-display:swap; }
-:root{ --cream:#f7f0dd; --brown:#3b2416; --maroon:#6d1220; --black:#171310; --gold:#c9a227; }
+@font-face { font-family:'Jameel Noori Nastaleeq'; font-weight:700; font-style:normal;
+  src:url('app/static/JameelNooriNastaleeq.woff2') format('woff2'),
+      url('https://cdn.jsdelivr.net/npm/jameel-noori/fonts/jameel-noori-nastaleeq4.woff2') format('woff2');
+  font-display:swap; }
+:root{ --cream:#f7f0dd; --brown:#3b2416; --maroon:#6d1220; --black:#171310; --gold:#c9a227;
+  --urdu-font:'Jameel Noori Nastaleeq','Noto Nastaliq Urdu',serif; }
 .stApp{ background:linear-gradient(180deg,#fbf6e7 0%,var(--cream) 55%,#efe3c8 100%); }
-html,body,[class*="css"]{ font-family:'Jameel Noori Nastaleeq','Noto Nastaliq Urdu',serif !important; }
-.urdu{ direction:rtl; text-align:right; line-height:2.6; color:var(--black); padding:6px 2px; }
+/* Streamlit sets its own font on emotion-cache classes inside markdown, buttons,
+   textarea, labels and expanders — that out-specified the old [class*="css"] rule,
+   so only our custom hero classes showed Jameel Noori. Force it everywhere Urdu
+   can appear; English blocks are re-asserted in Georgia further below. */
+html, body, .stApp, .stApp *,
+[data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] *,
+[data-testid="stText"], [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] *,
+[data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] *,
+[data-testid="stExpander"] summary, [data-testid="stExpander"] summary *,
+[data-testid="stAlert"], [data-testid="stAlert"] *,
+[data-testid="stSpinner"], [data-testid="stSpinner"] *,
+.stMarkdown, .stMarkdown p, .stMarkdown li, .stMarkdown strong, .stMarkdown em,
+.stMarkdown h1, .stMarkdown h2, .stMarkdown h3,
+.stButton, .stButton button, .stButton button p, .stButton button div, .stButton button span,
+.stTextArea, .stTextArea textarea, .stTextArea textarea::placeholder, .stTextArea label,
+.stTextArea label p, .stExpander summary, .stExpander summary p, .stExpander summary span,
+label, label p, button, button p, textarea, input {
+  font-family:var(--urdu-font) !important; }
+.urdu{ direction:rtl; text-align:right; line-height:2.6; color:var(--black); padding:6px 2px;
+  font-family:var(--urdu-font) !important; }
+.section-head{ direction:rtl; text-align:right; color:var(--maroon); font-size:26px;
+  line-height:2.4; padding:14px 2px 2px; font-family:var(--urdu-font) !important; }
+.section-head .gold-rule{ display:block; width:110px; height:3px; background:var(--gold);
+  border-radius:2px; margin:0 0 4px auto; }
 .law-img{ width:100%; display:block; border:3px solid var(--gold); border-radius:18px;
   box-shadow:0 10px 30px rgba(59,36,22,.35); }
 .hero{ direction:rtl; text-align:center; background:linear-gradient(160deg,#241407,#3b2416 55%,#6d1220);
   border:3px solid var(--gold); border-radius:18px; padding:18px 18px 26px; margin:14px 0;
   box-shadow:0 10px 30px rgba(59,36,22,.35); }
 .hero h1{ color:#f7f0dd; font-size:58px; margin:0; line-height:2.1; padding:10px 0 0;
-  font-family:'Jameel Noori Nastaleeq','Noto Nastaliq Urdu',serif; font-weight:400; }
+  font-family:var(--urdu-font) !important; font-weight:400; }
 .hero .sub{ color:#e8d9ae; font-size:22px; line-height:2.6; padding:4px 6px 8px;
-  font-family:'Jameel Noori Nastaleeq','Noto Nastaliq Urdu',serif; }
+  font-family:var(--urdu-font) !important; }
 .hero .rule{ width:180px; height:3px; background:var(--gold); margin:2px auto 6px; border-radius:2px; }
-.card{ direction:rtl; text-align:right; background:#fffaf0; border:1px solid #d9c48f;
-  border-right:6px solid var(--maroon); border-radius:12px; padding:18px 20px 22px; margin:10px 0;
-  line-height:2.6; font-size:20px; }
+.card{ direction:rtl; text-align:right; background:linear-gradient(180deg,#fffdf6,#fffaf0);
+  border:1px solid #d9c48f; border-right:6px solid var(--maroon); border-radius:14px;
+  padding:18px 20px 22px; margin:10px 0; line-height:2.6; font-size:20px;
+  font-family:var(--urdu-font) !important; box-shadow:0 4px 16px rgba(59,36,22,.12); }
+.card, .card *, .disclaimer, .disclaimer *, .footer-note, .footer-note *,
+.answer-head, .answer-head *{ font-family:var(--urdu-font) !important; }
+.card .card-title{ color:var(--maroon); font-size:26px; line-height:2.4; }
+.card .card-sub{ color:var(--brown); font-size:21px; line-height:2.5; margin-top:8px; }
+.card .gold-rule{ display:block; width:110px; height:3px; background:var(--gold);
+  border-radius:2px; margin:2px 0 8px auto; }
+.feature-row{ direction:rtl; display:flex; gap:10px; margin:12px 0 4px; }
+.feature{ flex:1 1 0; text-align:center; background:linear-gradient(165deg,#2a1608,#3b2416 60%,#6d1220);
+  border:2px solid var(--gold); border-radius:14px; padding:12px 6px 16px;
+  box-shadow:0 6px 18px rgba(59,36,22,.28); }
+.feature .num{ color:var(--gold); font-size:34px; line-height:1.5;
+  font-family:Georgia,'Times New Roman',serif !important; font-weight:700; }
+.feature .lbl{ color:#f7f0dd; font-size:19px; line-height:2.4; padding:2px 2px 0;
+  font-family:var(--urdu-font) !important; }
 .answer-head{ direction:rtl; text-align:right; color:var(--maroon); font-size:26px;
   line-height:2.4; padding:8px 2px 0; }
 .answer-en{ direction:ltr; text-align:left; background:#fffaf0; border:1px solid #d9c48f;
@@ -269,19 +312,39 @@ html,body,[class*="css"]{ font-family:'Jameel Noori Nastaleeq','Noto Nastaliq Ur
 .answer-en-head{ direction:ltr; text-align:left; color:var(--brown); font-size:22px;
   font-family:Georgia,'Times New Roman',serif !important; font-weight:700;
   letter-spacing:.4px; padding:14px 2px 0; }
-.disclaimer{ direction:rtl; text-align:center; background:#6d1220; color:#fff7e0;
-  border-radius:10px; padding:12px 16px 16px; line-height:2.5; font-size:19px; margin:10px 0; }
-.source{ direction:ltr; text-align:left; font-family:Georgia,serif !important; font-size:15px;
+/* English blocks stay Georgia LTR (re-asserted after the global Urdu rule) */
+.answer-en, .answer-en *, .answer-en-head, .source, .source *{
+  font-family:Georgia,'Times New Roman',serif !important; }
+.disclaimer{ direction:rtl; text-align:center;
+  background:linear-gradient(160deg,#57101c,#6d1220); color:#fff7e0;
+  border:1px solid var(--gold); border-radius:12px; padding:12px 16px 16px;
+  line-height:2.5; font-size:19px; margin:10px 0;
+  box-shadow:0 4px 14px rgba(109,18,32,.3); }
+.source{ direction:ltr; text-align:left; font-size:15px;
   line-height:1.65; background:#fff; border:1px solid #d9c48f; border-radius:10px;
   padding:12px 16px; margin:8px 0; }
 .stTextArea textarea{ direction:rtl; text-align:right; font-size:21px; line-height:2.5;
-  padding:14px 16px;
-  font-family:'Jameel Noori Nastaleeq','Noto Nastaliq Urdu',serif !important; }
-.stTextArea label p, .stExpander summary p{ line-height:2.4; font-size:19px; }
-.stButton>button{ background:var(--maroon); color:#fff7e0; border:2px solid var(--gold);
-  border-radius:10px; font-size:19px; padding:10px 18px 14px; line-height:2.4; height:auto;
-  white-space:normal; }
-.stButton>button:hover{ background:#85182a; color:#fff; }
+  padding:16px; background:#fffdf6; border:2px solid #d9c48f; border-radius:14px;
+  font-family:var(--urdu-font) !important; }
+.stTextArea textarea:focus{ border-color:var(--gold);
+  box-shadow:0 0 0 2px rgba(201,162,39,.35); }
+.stTextArea textarea::placeholder{ font-family:var(--urdu-font) !important;
+  line-height:2.5; color:#8a7a5c; }
+.stTextArea label p, .stExpander summary p{ line-height:2.4; font-size:19px;
+  font-family:var(--urdu-font) !important; }
+[data-testid="stExpander"]{ background:#fffaf0; border:1px solid #d9c48f;
+  border-radius:12px; }
+[data-testid="stAlert"]{ direction:rtl; text-align:right; line-height:2.5; }
+/* Example chips + submit: full text, wraps, auto height — never truncated */
+.stButton>button{ background:linear-gradient(160deg,#57101c,#6d1220); color:#fff7e0;
+  border:2px solid var(--gold); border-radius:12px; font-size:19px;
+  padding:8px 16px 14px; line-height:2.4; height:auto; min-height:0;
+  white-space:normal; overflow:visible; text-overflow:clip; word-break:break-word;
+  font-family:var(--urdu-font) !important; }
+.stButton>button p, .stButton>button div, .stButton>button span{
+  white-space:normal !important; overflow:visible !important; text-overflow:clip !important;
+  line-height:2.4 !important; font-family:var(--urdu-font) !important; }
+.stButton>button:hover{ background:#85182a; color:#fff; border-color:var(--gold); }
 .footer-note{ direction:rtl; text-align:center; font-size:17px; color:#3b2416;
   line-height:2.6; padding:10px 6px 4px; }
 </style>
@@ -305,12 +368,23 @@ st.markdown("""
 st.markdown(f'<div class="disclaimer">{DISCLAIMER}</div>', unsafe_allow_html=True)
 
 st.markdown("""
-<div class="card"><b>اس ایپ میں کیا ہے؟</b><br>
-• <b>آئینِ پاکستان</b> — حکومتِ پاکستان، وزارتِ قانون و انصاف کا 2025ء ایڈیشن،
+<div class="feature-row">
+ <div class="feature"><div class="num">322</div><div class="lbl">آئینِ پاکستان<br>آرٹیکلز</div></div>
+ <div class="feature"><div class="num">30</div><div class="lbl">UDHR<br>آرٹیکلز</div></div>
+ <div class="feature"><div class="num">7</div><div class="lbl">سندھ قوانین<br>ایکٹس</div></div>
+</div>""", unsafe_allow_html=True)
+
+st.markdown("""
+<div class="card"><span class="card-title"><b>اس ایپ میں کیا ہے؟</b></span>
+<span class="gold-rule"></span>
+<span class="card-sub"><b>آئینِ پاکستان</b></span><br>
+حکومتِ پاکستان، وزارتِ قانون و انصاف کا 2025ء ایڈیشن،
 <b>ستائیسویں ترمیم (نومبر 2025ء)</b> تک کی تمام ترامیم شامل۔ آرٹیکل 1 تا 280 اور
 حرفی آرٹیکلز (2A، 9A، 10A، 19A، 25A وغیرہ) سمیت کل <b>322 آرٹیکلز</b>۔<br>
-• <b>UDHR</b> — انسانی حقوق کا عالمی اعلامیہ 1948ء، تمام <b>30 آرٹیکلز</b> + تمہید۔<br>
-• <b>سندھ کے عام قوانین</b> — Sind Rented Premises Ordinance, 1979 (کرایہ)؛
+<span class="card-sub"><b>انسانی حقوق کا عالمی اعلامیہ (UDHR)</b></span><br>
+1948ء کا اعلامیہ، تمام <b>30 آرٹیکلز</b> + تمہید۔<br>
+<span class="card-sub"><b>سندھ کے عام قوانین</b></span><br>
+Sind Rented Premises Ordinance, 1979 (کرایہ)؛
 Sindh Consumer Protection Act, 2014 (صارف)؛ Sindh Payment of Wages Act, 2015 اور
 Sindh Minimum Wages Act, 2015 (مزدوری/تنخواہ)؛ Sindh Child Marriages Restraint Act, 2013
 (کم عمری کی شادی)؛ Muslim Family Laws Ordinance, 1961 اور West Pakistan Family Courts Act, 1964
@@ -326,18 +400,20 @@ EXAMPLES = [
     "کراچی میں مالک مکان کرایہ بڑھا کر گھر خالی کرنے کو کہہ رہا ہے، سندھ کا قانون کیا کہتا ہے؟",
     "کیا مجھے منصفانہ مقدمے (fair trial) کا حق ہے؟",
 ]
-st.markdown('<div class="urdu" style="font-size:20px"><b>مثال کے سوالات:</b></div>',
-            unsafe_allow_html=True)
-cols = st.columns(len(EXAMPLES))
-for col, ex in zip(cols, EXAMPLES):
-    if col.button(ex, key=ex):
+st.markdown('<div class="section-head"><b>مثال کے سوالات</b>'
+            '<span class="gold-rule"></span></div>', unsafe_allow_html=True)
+# Full-width chips: on a phone, 5 columns truncated every question.
+for ex in EXAMPLES:
+    if st.button(ex, key=ex, use_container_width=True):
         st.session_state["q"] = ex
 
+st.markdown('<div class="section-head"><b>اپنا مسئلہ لکھیں</b>'
+            '<span class="gold-rule"></span></div>', unsafe_allow_html=True)
 question = st.text_area("اپنا مسئلہ یا سوال یہاں لکھیں (اردو، رومن اردو یا انگریزی):",
                         key="q", height=110,
                         placeholder="مثلاً: police ne giraftar kar liya, mere haqooq kya hain?")
 
-if st.button("جواب دیکھیں ⚖️"):
+if st.button("جواب دیکھیں ⚖️", use_container_width=True):
     if not question.strip():
         st.warning("پہلے اپنا سوال لکھیں۔")
     else:
