@@ -1,10 +1,19 @@
-"""Qanoon Dost (قانون دوست) — Constitution of Pakistan + UDHR RAG assistant.
+"""Qanoon Dost (قانون دوست) — Constitution of Pakistan + UDHR + Sindh laws RAG assistant.
 
 Knowledge base (verified at build time):
 - Constitution of Pakistan: Government of Pakistan, Ministry of Law and Justice,
   2025 edition, as amended up to the Twenty-Seventh Amendment (Nov 2025).
   All Articles 1-280 plus 42 lettered articles (2A, 9A, 10A, 19A, 25A, ...) = 322 chunks.
 - UDHR: all 30 articles + Preamble (Yale Avalon Project text of the 1948 Declaration).
+- Sindh laws (data/sindh_laws.json, 178 section chunks, official texts — Sindh Judicial
+  Academy / Sindh Code, sindhlaws.gov.pk): Sind Rented Premises Ordinance, 1979 (ss.1-27
+  incl. 15-A, 21-A); Sindh Consumer Protection Act, 2014 (ss.1-40, amended to 2023);
+  Sindh Payment of Wages Act, 2015 (ss.1-29); Sindh Minimum Wages Act, 2015 (ss.1-21,
+  as enacted 2016 — 2018 amendment to s.3 not incorporated, noted in data);
+  Sindh Child Marriages Restraint Act, 2013 (ss.1-13); Muslim Family Laws Ordinance,
+  1961 (ss.1-13, amended to 4 Dec 2021, applicable in Sindh); West Pakistan Family
+  Courts Act, 1964 (ss.1-26 incl. lettered sections + Schedule, applicable in Sindh).
+  Other provinces' laws are NOT included yet.
 
 The Groq API key is read ONLY from st.secrets["GROQ_API_KEY"] (set by the owner
 in Streamlit Cloud Secrets). Without a key the app still runs and shows the
@@ -27,7 +36,7 @@ DISCLAIMER = "⚠️ یہ عام معلومات ہے، قانونی مشورہ (
 @st.cache_data
 def load_chunks():
     chunks = []
-    for fname in ("constitution.json", "udhr.json"):
+    for fname in ("constitution.json", "udhr.json", "sindh_laws.json"):
         with open(os.path.join(BASE, "data", fname), encoding="utf-8") as f:
             chunks.extend(json.load(f))
     return chunks
@@ -73,6 +82,38 @@ SYNONYMS = {
     "کرایہ دار": "rent tenant property", "مالک": "owner property landlord",
     "بچوں": "children education free compulsory", "حقوق": "rights freedom",
     "شہریوں": "citizens equality rights", "قانون": "law rights",
+    # --- Sindh laws ---
+    "karachi": "sindh rent tenant landlord premises consumer wages",
+    "sindh": "sindh rent consumer wages family",
+    "kirayadar": "tenant rent landlord premises eviction controller",
+    "کرایہ دار": "tenant rent landlord premises eviction",
+    "malik makan": "landlord rent tenant eviction premises",
+    "eviction": "evict tenant landlord controller premises possession",
+    "bedakhli": "evict tenant possession landlord controller",
+    "بے دخلی": "evict tenant possession landlord",
+    "fair rent": "fair rent controller landlord tenant increase",
+    "nafaqa": "maintenance wife husband family court",
+    "نفقہ": "maintenance wife husband",
+    "khula": "khula dissolution marriage maintenance dower family court",
+    "خلع": "khula dissolution marriage maintenance",
+    "haq mehr": "dower marriage wife", "حق مہر": "dower marriage",
+    "tankhwah": "wages payment employer worker salary deductions",
+    "تنخواہ": "wages payment employer worker",
+    "salary": "wages payment employer deductions delay",
+    "mazdoori": "wages worker minimum employer payment",
+    "کم از کم اجرت": "minimum wages worker employer",
+    "consumer": "consumer defective product service complaint court refund",
+    "dhoka": "false deceptive misleading representation consumer fraud",
+    "دھوکا": "false deceptive misleading consumer",
+    "refund": "refund return consumer product defective receipt",
+    "receipt": "receipt purchaser consumer price",
+    "kam umri": "child marriage eighteen punishment solemnizing",
+    "کم عمری": "child marriage eighteen punishment",
+    "bachi ki shadi": "child marriage eighteen punishment parent guardian",
+    "nikah": "marriage registration nikah talaq dower",
+    "dusri shadi": "polygamy marriage permission arbitration council",
+    "custody": "custody children guardianship visitation family court",
+    "bachon ki hawalgi": "custody children visitation guardianship",
 }
 
 STOP = set("the a an and or of to in is are shall be by for with as on at from any no not "
@@ -94,7 +135,7 @@ def expand(query):
 @st.cache_data
 def build_index():
     chunks = load_chunks()
-    docs = [Counter(tokens(c["text"] + " " + c.get("title", ""))) for c in chunks]
+    docs = [Counter(tokens(c["text"] + " " + c.get("title", "") + " " + c.get("act", ""))) for c in chunks]
     df = Counter()
     for d in docs:
         df.update(d.keys())
@@ -121,7 +162,9 @@ def retrieve(query, top_k=6):
         if s > 0:
             # slight boost: fundamental-rights articles & UDHR for citizen problems
             art = chunks[i]["article"]
-            if chunks[i]["doc"] == "udhr":
+            if chunks[i]["doc"] == "sindh":
+                s *= 1.3
+            elif chunks[i]["doc"] == "udhr":
                 s *= 1.15
             elif art.isdigit() and 7 <= int(art) <= 40:
                 s *= 1.25
@@ -132,6 +175,8 @@ def retrieve(query, top_k=6):
 def doc_label(c):
     if c["doc"] == "constitution":
         return f"آئینِ پاکستان — آرٹیکل {c['article']}"
+    if c["doc"] == "sindh":
+        return f"{c['act']} — دفعہ {c['section']}" + (f" ({c['title']})" if c.get("title") else "")
     return f"UDHR — آرٹیکل {c['article']}"
 
 # ---------------------------------------------------------------- Groq
@@ -140,27 +185,37 @@ def ask_groq(question, sources):
     key = st.secrets.get("GROQ_API_KEY", "")
     if not key:
         return None
-    context = "\n\n".join(
-        f"[{ 'Constitution of Pakistan' if c['doc']=='constitution' else 'UDHR'} "
-        f"Article {c['article']}]\n{c['text'][:2500]}" for c in sources)
+    def ctx_label(c):
+        if c["doc"] == "sindh":
+            return f"{c['act']}, Section {c['section']}"
+        return (f"{'Constitution of Pakistan' if c['doc']=='constitution' else 'UDHR'} "
+                f"Article {c['article']}")
+    context = "\n\n".join(f"[{ctx_label(c)}]\n{c['text'][:2500]}" for c in sources)
     system = (
         "You are 'Qanoon Dost', a legal-information assistant for ordinary people in Pakistan. "
-        "Answer ONLY from the articles provided below. Rules: (1) Never invent law, articles, "
-        "sections, punishments or procedures that are not in the provided text. (2) Cite the "
-        "article number(s) you used, e.g. 'آئینِ پاکستان آرٹیکل 10' or 'UDHR آرٹیکل 9'. "
+        "Answer ONLY from the legal texts provided below (Constitution of Pakistan, UDHR, and "
+        "Sindh provincial laws). Rules: (1) Never invent law, articles, sections, punishments "
+        "or procedures that are not in the provided text. (2) Cite the exact source you used: "
+        "for the Constitution/UDHR the article number, e.g. 'آئینِ پاکستان آرٹیکل 10' or "
+        "'UDHR آرٹیکل 9'; for Sindh laws the act name and section number, e.g. "
+        "'Sind Rented Premises Ordinance, 1979, Section 15'. "
         "(3) Explain in easy Urdu (Urdu script), short and clear, like explaining to a layperson. "
-        "(4) If the provided articles do not answer the question, say clearly in Urdu: "
-        "'یہ بات فراہم کردہ آئین/UDHR کے متن میں نہیں ہے' and do not guess. "
+        "(4) If the provided texts do not answer the question, say clearly in Urdu: "
+        "'یہ بات فراہم کردہ قانونی متن میں نہیں ہے' and do not guess. "
         "(5) This is general information, not legal advice; do not tell the user what to do in "
-        "their specific case. (6) If the question is about a provincial/ordinary law (rent act, "
-        "family law procedure, PPC etc.) that is not in the Constitution/UDHR text, say so plainly. "
+        "their specific case. (6) Sindh laws included are only: Sind Rented Premises Ordinance "
+        "1979, Sindh Consumer Protection Act 2014, Sindh Payment of Wages Act 2015, Sindh "
+        "Minimum Wages Act 2015, Sindh Child Marriages Restraint Act 2013, Muslim Family Laws "
+        "Ordinance 1961 and West Pakistan Family Courts Act 1964 (both applicable in Sindh). "
+        "If the question is about another province's law or a law not in the provided text "
+        "(e.g. PPC), say so plainly. "
         "(7) FORMAT — always give the answer in TWO sections with exactly these headings: "
-        "first '## آسان اردو میں جواب' followed by the easy-Urdu explanation citing the article "
-        "number(s); then '## Answer in English' followed by the same answer in proper, "
-        "professional English citing the SAME article number(s). Both sections must be grounded "
-        "only in the provided articles; if the answer is not in the provided text, the Urdu "
-        "section must say 'یہ بات فراہم کردہ آئین/UDHR کے متن میں نہیں ہے' and the English "
-        "section must say 'This matter is not covered in the provided text of the Constitution/UDHR.'"
+        "first '## آسان اردو میں جواب' followed by the easy-Urdu explanation citing the "
+        "article/section number(s); then '## Answer in English' followed by the same answer "
+        "in proper, professional English citing the SAME article/section number(s). Both "
+        "sections must be grounded only in the provided texts; if the answer is not in the "
+        "provided text, the Urdu section must say 'یہ بات فراہم کردہ قانونی متن میں نہیں ہے' "
+        "and the English section must say 'This matter is not covered in the provided legal texts.'"
     )
     r = requests.post(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -168,7 +223,7 @@ def ask_groq(question, sources):
         json={"model": MODEL, "temperature": 0.2,
               "messages": [{"role": "system", "content": system},
                            {"role": "user", "content":
-                            f"Articles:\n{context}\n\nUser question: {question}"}]},
+                            f"Legal texts:\n{context}\n\nUser question: {question}"}]},
         timeout=90)
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
@@ -243,8 +298,8 @@ st.markdown("""
 <div class="hero">
  <h1>قانون دوست</h1>
  <div class="rule"></div>
- <div class="sub">آئینِ پاکستان اور انسانی حقوق کے عالمی اعلامیے (UDHR) کی روشنی میں<br>
- اپنے مسئلے سے متعلق آرٹیکل آسان اردو اور انگریزی میں جانیں</div>
+ <div class="sub">آئینِ پاکستان، انسانی حقوق کے عالمی اعلامیے (UDHR) اور سندھ کے عام قوانین کی روشنی میں<br>
+ اپنے مسئلے سے متعلق آرٹیکل/دفعہ آسان اردو اور انگریزی میں جانیں</div>
 </div>""", unsafe_allow_html=True)
 
 st.markdown(f'<div class="disclaimer">{DISCLAIMER}</div>', unsafe_allow_html=True)
@@ -255,15 +310,20 @@ st.markdown("""
 <b>ستائیسویں ترمیم (نومبر 2025ء)</b> تک کی تمام ترامیم شامل۔ آرٹیکل 1 تا 280 اور
 حرفی آرٹیکلز (2A، 9A، 10A، 19A، 25A وغیرہ) سمیت کل <b>322 آرٹیکلز</b>۔<br>
 • <b>UDHR</b> — انسانی حقوق کا عالمی اعلامیہ 1948ء، تمام <b>30 آرٹیکلز</b> + تمہید۔<br>
-صوبائی قوانین (کرایہ ایکٹ، فیملی قوانین، تعزیراتِ پاکستان وغیرہ) اس میں شامل نہیں ہیں۔
-جواب صرف انہی دو دستاویزات سے دیا جاتا ہے اور ماخذ آرٹیکل نیچے دکھایا جاتا ہے تاکہ تصدیق ہو سکے۔</div>
+• <b>سندھ کے عام قوانین</b> — Sind Rented Premises Ordinance, 1979 (کرایہ)؛
+Sindh Consumer Protection Act, 2014 (صارف)؛ Sindh Payment of Wages Act, 2015 اور
+Sindh Minimum Wages Act, 2015 (مزدوری/تنخواہ)؛ Sindh Child Marriages Restraint Act, 2013
+(کم عمری کی شادی)؛ Muslim Family Laws Ordinance, 1961 اور West Pakistan Family Courts Act, 1964
+(طلاق/خلع/نفقہ — یہ دونوں سندھ میں لاگو ہیں)۔<br>
+دیگر صوبوں کے قوانین اور تعزیراتِ پاکستان (PPC) وغیرہ ابھی اس میں شامل نہیں ہیں۔
+جواب صرف انہی دستاویزات سے دیا جاتا ہے اور ماخذ آرٹیکل/دفعہ نیچے دکھایا جاتا ہے تاکہ تصدیق ہو سکے۔</div>
 """, unsafe_allow_html=True)
 
 EXAMPLES = [
     "پولیس نے میرے بھائی کو گرفتار کر لیا ہے، ہمارے حقوق کیا ہیں؟",
     "کیا بچوں کی تعلیم مفت اور لازمی ہے؟",
     "کیا قانون کے سامنے سب شہری برابر ہیں؟",
-    "مالک مکان کرایہ بڑھا رہا ہے، آئین کیا کہتا ہے؟",
+    "کراچی میں مالک مکان کرایہ بڑھا کر گھر خالی کرنے کو کہہ رہا ہے، سندھ کا قانون کیا کہتا ہے؟",
     "کیا مجھے منصفانہ مقدمے (fair trial) کا حق ہے؟",
 ]
 st.markdown('<div class="urdu" style="font-size:20px"><b>مثال کے سوالات:</b></div>',
@@ -283,12 +343,12 @@ if st.button("جواب دیکھیں ⚖️"):
     else:
         sources = retrieve(question)
         if not sources:
-            st.markdown('<div class="card">معذرت، آپ کے سوال سے متعلق کوئی آرٹیکل نہیں ملا۔ '
+            st.markdown('<div class="card">معذرت، آپ کے سوال سے متعلق کوئی آرٹیکل/دفعہ نہیں ملا۔ '
                         'سوال ذرا تفصیل سے لکھ کر دوبارہ کوشش کریں۔</div>', unsafe_allow_html=True)
         else:
             answer = None
             try:
-                with st.spinner("آرٹیکلز دیکھ کر جواب تیار ہو رہا ہے…"):
+                with st.spinner("قانونی متن دیکھ کر جواب تیار ہو رہا ہے…"):
                     answer = ask_groq(question, sources)
             except Exception:
                 answer = None
@@ -308,13 +368,15 @@ if st.button("جواب دیکھیں ⚖️"):
                                 unsafe_allow_html=True)
             else:
                 st.markdown('<div class="card">ابھی AI جواب کی سہولت فعال نہیں ہے '
-                            '(API key شامل نہیں کی گئی)۔ نیچے آپ کے سوال سے متعلق اصل آرٹیکلز '
+                            '(API key شامل نہیں کی گئی)۔ نیچے آپ کے سوال سے متعلق اصل آرٹیکلز/دفعات '
                             'دیے گئے ہیں، انہیں پڑھ کر آپ خود بھی رہنمائی لے سکتے ہیں۔</div>',
                             unsafe_allow_html=True)
             st.markdown(f'<div class="disclaimer">{DISCLAIMER}</div>', unsafe_allow_html=True)
-            with st.expander("📜 ماخذ آرٹیکلز (تصدیق کے لیے اصل متن)"):
+            with st.expander("📜 ماخذ آرٹیکلز/دفعات (تصدیق کے لیے اصل متن)"):
                 for c in sources:
                     st.markdown(f"**{doc_label(c)}**")
+                    if c["doc"] == "sindh":
+                        st.caption(f"{c.get('version_note','')}  |  {c.get('source_url','')}")
                     st.markdown(f'<div class="source">{c["text"]}</div>', unsafe_allow_html=True)
 
 st.markdown(
@@ -324,5 +386,5 @@ st.markdown(
 
 st.markdown("""
 <div class="footer-note">
-قانون دوست — عام معلومات کے لیے۔ ماخذ: آئینِ پاکستان (وزارتِ قانون و انصاف، 2025ء، ستائیسویں ترمیم تک)
-اور UDHR 1948ء۔</div>""", unsafe_allow_html=True)
+قانون دوست — عام معلومات کے لیے۔ ماخذ: آئینِ پاکستان (وزارتِ قانون و انصاف، 2025ء، ستائیسویں ترمیم تک)،
+UDHR 1948ء اور سندھ کے قوانین (Sindh Judicial Academy / Sindh Code — sindhlaws.gov.pk)۔</div>""", unsafe_allow_html=True)
