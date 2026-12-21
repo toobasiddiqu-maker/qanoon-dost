@@ -269,6 +269,43 @@ def doc_label(c):
         return f"{c['act']} — دفعہ {c['section']}" + (f" ({c['title']})" if c.get("title") else "")
     return f"UDHR — آرٹیکل {c['article']}"
 
+def clean_urdu_answer(text):
+    """Safety net for RTL rendering: inverted commas appear mirrored in Urdu
+    text, and nested citation parentheses garble. Convert quote marks to
+    correctly paired Urdu guillemets (opening », closing « in logical order),
+    drop single quotes, and flatten nested clause citations. Urdu section
+    only — the English section is never passed through here."""
+    out, quote_positions, opening = [], [], True
+    for ch in text:
+        if ch in "“”\"«»":
+            quote_positions.append(len(out))
+            out.append("»" if opening else "«")
+            opening = not opening
+        elif ch in "‘’'":
+            continue  # single quotes/apostrophes: strip
+        else:
+            out.append(ch)
+    if not opening and quote_positions:
+        out[quote_positions[-1]] = ""  # unpaired quote: remove it
+    text = "".join(out)
+    # آرٹیکل 10((1)) and آرٹیکل 10(1) -> آرٹیکل 10، شق 1 (no nested parentheses;
+    # an outer citation parenthesis, as in (…آرٹیکل 10(2))۔, is preserved)
+    text = re.sub(r"(آرٹیکل|دفعہ)\s*(\d+)\s*\(\s*\(\s*(\d+)\s*\)\s*\)",
+                  r"\1 \2، شق \3", text)
+    text = re.sub(r"(آرٹیکل|دفعہ)\s*(\d+)\s*\(\s*(\d+)\s*\)", r"\1 \2، شق \3", text)
+    # Quotes hugging a parenthesised citation are redundant: (»…«) -> (…)
+    text = text.replace("(»", "(").replace("«)", ")")
+    # ((1)) -> (شق 1)
+    text = re.sub(r"\(\s*\(\s*(\d+)\s*\)\s*\)", r"(شق \1)", text)
+    # Mirrored citation parentheses: )آئینِ پاکستان آرٹیکل 10( -> (آئینِ پاکستان آرٹیکل 10)
+    text = re.sub(r"\)\s*([^()\n]{0,60}?(?:آرٹیکل|دفعہ|UDHR)[^()\n]{0,40}?)\s*\(",
+                  r"(\1)", text)
+    text = re.sub(r"\(\s+", "(", text)
+    text = re.sub(r"\s+\)", ")", text)
+    text = re.sub(r"»\s+", "»", text)
+    text = re.sub(r"\s+«", "«", text)
+    return text
+
 # ---------------------------------------------------------------- Groq
 def ask_groq(question, sources):
     import requests
@@ -305,7 +342,15 @@ def ask_groq(question, sources):
         "in proper, professional English citing the SAME article/section number(s). Both "
         "sections must be grounded only in the provided texts; if the answer is not in the "
         "provided text, the Urdu section must say 'یہ بات فراہم کردہ قانونی متن میں نہیں ہے' "
-        "and the English section must say 'This matter is not covered in the provided legal texts.'"
+        "and the English section must say 'This matter is not covered in the provided legal texts.' "
+        "(8) QUOTATION MARKS — in the URDU section do NOT use inverted commas or quotation "
+        "marks of any kind (no “ ”, no \" \", no ‘ ’): they render reversed in right-to-left "
+        "Urdu text. Cite plainly in parentheses without quotes, e.g. "
+        "(آئینِ پاکستان، آرٹیکل 10، شق 1) — write the clause as 'شق 1', never nested "
+        "parentheses like 10(1) inside another parenthesis. Paraphrase any quoted phrase of "
+        "the law in your own easy words instead of quoting it; only if a quote is truly "
+        "unavoidable, use Urdu guillemets »…«. The English section may use normal quotation "
+        "marks and citations like Article 10(1)."
     )
     r = requests.post(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -523,7 +568,8 @@ if st.button("جواب دیکھیں ⚖️", use_container_width=True):
                 ur_part, en_part = answer, ""
                 if "## Answer in English" in answer:
                     ur_part, en_part = answer.split("## Answer in English", 1)
-                ur_part = ur_part.replace("## آسان اردو میں جواب", "").strip()
+                ur_part = clean_urdu_answer(
+                    ur_part.replace("## آسان اردو میں جواب", "").strip())
                 en_part = en_part.strip()
                 st.markdown('<div class="answer-head"><b>آسان اردو میں جواب</b></div>',
                             unsafe_allow_html=True)
