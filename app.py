@@ -10,6 +10,7 @@ The Groq API key is read ONLY from st.secrets["GROQ_API_KEY"] (set by the owner
 in Streamlit Cloud Secrets). Without a key the app still runs and shows the
 retrieved source articles.
 """
+import base64
 import json
 import math
 import os
@@ -152,7 +153,14 @@ def ask_groq(question, sources):
         "'یہ بات فراہم کردہ آئین/UDHR کے متن میں نہیں ہے' and do not guess. "
         "(5) This is general information, not legal advice; do not tell the user what to do in "
         "their specific case. (6) If the question is about a provincial/ordinary law (rent act, "
-        "family law procedure, PPC etc.) that is not in the Constitution/UDHR text, say so plainly."
+        "family law procedure, PPC etc.) that is not in the Constitution/UDHR text, say so plainly. "
+        "(7) FORMAT — always give the answer in TWO sections with exactly these headings: "
+        "first '## آسان اردو میں جواب' followed by the easy-Urdu explanation citing the article "
+        "number(s); then '## Answer in English' followed by the same answer in proper, "
+        "professional English citing the SAME article number(s). Both sections must be grounded "
+        "only in the provided articles; if the answer is not in the provided text, the Urdu "
+        "section must say 'یہ بات فراہم کردہ آئین/UDHR کے متن میں نہیں ہے' and the English "
+        "section must say 'This matter is not covered in the provided text of the Constitution/UDHR.'"
     )
     r = requests.post(
         "https://api.groq.com/openai/v1/chat/completions",
@@ -168,60 +176,75 @@ def ask_groq(question, sources):
 # ---------------------------------------------------------------- UI
 st.set_page_config(page_title="قانون دوست | Qanoon Dost", page_icon="⚖️", layout="centered")
 
+@st.cache_data
+def asset_b64(name):
+    with open(os.path.join(BASE, "assets", name), "rb") as f:
+        return base64.b64encode(f.read()).decode()
+
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap');
 @font-face { font-family:'Jameel Noori Nastaleeq';
-  src:url('https://cdn.jsdelivr.net/npm/jameel-noori/fonts/jameel-noori-nastaleeq4.woff2') format('woff2'),
-      url('https://cdn.jsdelivr.net/gh/tariq-abdullah/urdu-web-font-CDN/JameelNooriNastaleeq.woff') format('woff');
+  src:url('app/static/JameelNooriNastaleeq.woff2') format('woff2'),
+      url('https://cdn.jsdelivr.net/npm/jameel-noori/fonts/jameel-noori-nastaleeq4.woff2') format('woff2');
   font-display:swap; }
 :root{ --cream:#f7f0dd; --brown:#3b2416; --maroon:#6d1220; --black:#171310; --gold:#c9a227; }
 .stApp{ background:linear-gradient(180deg,#fbf6e7 0%,var(--cream) 55%,#efe3c8 100%); }
 html,body,[class*="css"]{ font-family:'Jameel Noori Nastaleeq','Noto Nastaliq Urdu',serif !important; }
-.urdu{ direction:rtl; text-align:right; line-height:2.3; color:var(--black); }
-.hero{ direction:rtl; text-align:center; background:linear-gradient(160deg,#241407,#3b2416 55%,#6d1220);
-  border:3px solid var(--gold); border-radius:18px; padding:28px 18px 20px; margin-bottom:14px;
+.urdu{ direction:rtl; text-align:right; line-height:2.6; color:var(--black); padding:6px 2px; }
+.law-img{ width:100%; display:block; border:3px solid var(--gold); border-radius:18px;
   box-shadow:0 10px 30px rgba(59,36,22,.35); }
-.hero h1{ color:#f7f0dd; font-size:52px; margin:4px 0; line-height:1.9; }
-.hero .sub{ color:#e8d9ae; font-size:21px; line-height:2.2; }
-.hero .rule{ width:180px; height:3px; background:var(--gold); margin:8px auto; border-radius:2px; }
+.hero{ direction:rtl; text-align:center; background:linear-gradient(160deg,#241407,#3b2416 55%,#6d1220);
+  border:3px solid var(--gold); border-radius:18px; padding:18px 18px 26px; margin:14px 0;
+  box-shadow:0 10px 30px rgba(59,36,22,.35); }
+.hero h1{ color:#f7f0dd; font-size:58px; margin:0; line-height:2.1; padding:10px 0 0;
+  font-family:'Jameel Noori Nastaleeq','Noto Nastaliq Urdu',serif; font-weight:400; }
+.hero .sub{ color:#e8d9ae; font-size:22px; line-height:2.6; padding:4px 6px 8px;
+  font-family:'Jameel Noori Nastaleeq','Noto Nastaliq Urdu',serif; }
+.hero .rule{ width:180px; height:3px; background:var(--gold); margin:2px auto 6px; border-radius:2px; }
 .card{ direction:rtl; text-align:right; background:#fffaf0; border:1px solid #d9c48f;
-  border-right:6px solid var(--maroon); border-radius:12px; padding:14px 18px; margin:10px 0;
-  line-height:2.3; font-size:19px; }
+  border-right:6px solid var(--maroon); border-radius:12px; padding:18px 20px 22px; margin:10px 0;
+  line-height:2.6; font-size:20px; }
+.answer-head{ direction:rtl; text-align:right; color:var(--maroon); font-size:26px;
+  line-height:2.4; padding:8px 2px 0; }
+.answer-en{ direction:ltr; text-align:left; background:#fffaf0; border:1px solid #d9c48f;
+  border-left:6px solid var(--brown); border-radius:12px; padding:16px 20px; margin:10px 0;
+  font-family:Georgia,'Times New Roman',serif !important; font-size:17px; line-height:1.75;
+  color:var(--black); }
+.answer-en-head{ direction:ltr; text-align:left; color:var(--brown); font-size:22px;
+  font-family:Georgia,'Times New Roman',serif !important; font-weight:700;
+  letter-spacing:.4px; padding:14px 2px 0; }
 .disclaimer{ direction:rtl; text-align:center; background:#6d1220; color:#fff7e0;
-  border-radius:10px; padding:8px 14px; line-height:2.2; font-size:18px; margin:10px 0; }
+  border-radius:10px; padding:12px 16px 16px; line-height:2.5; font-size:19px; margin:10px 0; }
 .source{ direction:ltr; text-align:left; font-family:Georgia,serif !important; font-size:15px;
   line-height:1.65; background:#fff; border:1px solid #d9c48f; border-radius:10px;
   padding:12px 16px; margin:8px 0; }
-.stTextArea textarea{ direction:rtl; text-align:right; font-size:20px; line-height:2.2;
+.stTextArea textarea{ direction:rtl; text-align:right; font-size:21px; line-height:2.5;
+  padding:14px 16px;
   font-family:'Jameel Noori Nastaleeq','Noto Nastaliq Urdu',serif !important; }
+.stTextArea label p, .stExpander summary p{ line-height:2.4; font-size:19px; }
 .stButton>button{ background:var(--maroon); color:#fff7e0; border:2px solid var(--gold);
-  border-radius:10px; font-size:20px; padding:6px 26px; line-height:2; }
+  border-radius:10px; font-size:19px; padding:10px 18px 14px; line-height:2.4; height:auto;
+  white-space:normal; }
 .stButton>button:hover{ background:#85182a; color:#fff; }
+.footer-note{ direction:rtl; text-align:center; font-size:17px; color:#3b2416;
+  line-height:2.6; padding:10px 6px 4px; }
 </style>
 """
+
 st.markdown(CSS, unsafe_allow_html=True)
 
-SCALES_SVG = """
-<svg width="110" height="92" viewBox="0 0 110 92" xmlns="http://www.w3.org/2000/svg">
- <g stroke="#c9a227" stroke-width="3" fill="none" stroke-linecap="round">
-  <line x1="55" y1="8" x2="55" y2="70"/><line x1="14" y1="18" x2="96" y2="18"/>
-  <circle cx="55" cy="8" r="4" fill="#c9a227"/>
-  <line x1="14" y1="18" x2="4" y2="42"/><line x1="14" y1="18" x2="24" y2="42"/>
-  <path d="M2 42 Q14 56 26 42" fill="#c9a227" stroke="none"/>
-  <line x1="96" y1="18" x2="86" y2="42"/><line x1="96" y1="18" x2="106" y2="42"/>
-  <path d="M84 42 Q96 56 108 42" fill="#c9a227" stroke="none"/>
-  <line x1="38" y1="78" x2="72" y2="78"/><line x1="45" y1="70" x2="65" y2="70"/>
- </g></svg>
-"""
-PILLARS = "🏛️"  # decorative only; main art is the SVG above
+st.markdown(
+    f'<img class="law-img" src="data:image/webp;base64,{asset_b64("header-law.webp")}" '
+    'alt="ترازوئے انصاف، قانون کی کتابیں اور عدالت کے ستون">',
+    unsafe_allow_html=True)
 
-st.markdown(f"""
-<div class="hero">{SCALES_SVG}
+st.markdown("""
+<div class="hero">
  <h1>قانون دوست</h1>
  <div class="rule"></div>
  <div class="sub">آئینِ پاکستان اور انسانی حقوق کے عالمی اعلامیے (UDHR) کی روشنی میں<br>
- اپنے مسئلے سے متعلق آرٹیکل آسان اردو میں جانیں</div>
+ اپنے مسئلے سے متعلق آرٹیکل آسان اردو اور انگریزی میں جانیں</div>
 </div>""", unsafe_allow_html=True)
 
 st.markdown(f'<div class="disclaimer">{DISCLAIMER}</div>', unsafe_allow_html=True)
@@ -270,7 +293,19 @@ if st.button("جواب دیکھیں ⚖️"):
             except Exception:
                 answer = None
             if answer:
-                st.markdown(f'<div class="card">{answer}</div>', unsafe_allow_html=True)
+                ur_part, en_part = answer, ""
+                if "## Answer in English" in answer:
+                    ur_part, en_part = answer.split("## Answer in English", 1)
+                ur_part = ur_part.replace("## آسان اردو میں جواب", "").strip()
+                en_part = en_part.strip()
+                st.markdown('<div class="answer-head"><b>آسان اردو میں جواب</b></div>',
+                            unsafe_allow_html=True)
+                st.markdown(f'<div class="card">{ur_part}</div>', unsafe_allow_html=True)
+                if en_part:
+                    st.markdown('<div class="answer-en-head">Answer in English</div>',
+                                unsafe_allow_html=True)
+                    st.markdown(f'<div class="answer-en">{en_part}</div>',
+                                unsafe_allow_html=True)
             else:
                 st.markdown('<div class="card">ابھی AI جواب کی سہولت فعال نہیں ہے '
                             '(API key شامل نہیں کی گئی)۔ نیچے آپ کے سوال سے متعلق اصل آرٹیکلز '
@@ -282,7 +317,12 @@ if st.button("جواب دیکھیں ⚖️"):
                     st.markdown(f"**{doc_label(c)}**")
                     st.markdown(f'<div class="source">{c["text"]}</div>', unsafe_allow_html=True)
 
+st.markdown(
+    f'<img class="law-img" src="data:image/webp;base64,{asset_b64("footer-court.webp")}" '
+    'alt="عدالت کی عمارت اور ستون">',
+    unsafe_allow_html=True)
+
 st.markdown("""
-<div class="urdu" style="text-align:center;font-size:16px;color:#3b2416">
+<div class="footer-note">
 قانون دوست — عام معلومات کے لیے۔ ماخذ: آئینِ پاکستان (وزارتِ قانون و انصاف، 2025ء، ستائیسویں ترمیم تک)
 اور UDHR 1948ء۔</div>""", unsafe_allow_html=True)
